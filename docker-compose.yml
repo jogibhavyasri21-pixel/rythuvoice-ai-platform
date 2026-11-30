@@ -13,12 +13,7 @@ services:
       PORT: 3000
       HOSTNAME: 0.0.0.0
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
-    volumes:
-      - rythuvoice-data:/app/.data
     restart: unless-stopped
     init: true
     security_opt:
       - no-new-privileges:true
-
-volumes:
-  rythuvoice-data:

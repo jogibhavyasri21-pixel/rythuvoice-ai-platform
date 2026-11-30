@@ -1,17 +1,40 @@
+import { eq } from 'drizzle-orm'
+import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { defaultFarmRecords, readFarmRecords, saveFarmRecords, type FarmRecords } from '@/lib/farm-store'
+import { auth } from '@/lib/auth'
+import { db } from '@/lib/db'
+import { farmRecords } from '@/lib/db/schema'
+import { defaultFarmRecords, type FarmRecords } from '@/lib/farm-store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 const allowedKeys = new Set(Object.keys(defaultFarmRecords))
 const languages = ['te-IN', 'hi-IN', 'en-IN', 'ta-IN', 'kn-IN']
 
+async function getUserId() {
+  const session = await auth.api.getSession({ headers: await headers() })
+  return session?.user?.id ?? null
+}
+
 export async function GET() {
-  try { return NextResponse.json(readFarmRecords()) }
-  catch { return NextResponse.json({ error: 'Could not load farm records.' }, { status: 500 }) }
+  const userId = await getUserId()
+  if (!userId) return NextResponse.json({ error: 'Sign in to access farm records.' }, { status: 401 })
+
+  try {
+    const [record] = await db.select({ data: farmRecords.recordJson })
+      .from(farmRecords)
+      .where(eq(farmRecords.userId, userId))
+      .limit(1)
+    return NextResponse.json(record?.data ?? defaultFarmRecords)
+  } catch {
+    return NextResponse.json({ error: 'Could not load farm records.' }, { status: 500 })
+  }
 }
 
 export async function PUT(request: Request) {
+  const userId = await getUserId()
+  if (!userId) return NextResponse.json({ error: 'Sign in to save farm records.' }, { status: 401 })
+
   try {
     if (Number(request.headers.get('content-length') || 0) > 64_000) return NextResponse.json({ error: 'Farm update is too large.' }, { status: 413 })
     const body: unknown = await request.json()
@@ -26,9 +49,25 @@ export async function PUT(request: Request) {
     if ('contrast' in patch && typeof patch.contrast !== 'boolean') return NextResponse.json({ error: 'Contrast setting must be a boolean.' }, { status: 400 })
     if ('alertsOn' in patch && typeof patch.alertsOn !== 'boolean') return NextResponse.json({ error: 'Notification setting must be a boolean.' }, { status: 400 })
     if ('reminders' in patch && (!Array.isArray(patch.reminders) || patch.reminders.length > 100 || patch.reminders.some(value => typeof value !== 'string' || value.length > 200))) return NextResponse.json({ error: 'Reminders must be at most 100 short text entries.' }, { status: 400 })
-    if ('notes' in patch && (!Array.isArray(patch.notes) || patch.notes.length > 300 || patch.notes.some(value => !value || typeof value !== 'object' || typeof (value as {text?: unknown}).text !== 'string' || (value as {text: string}).text.length > 1000 || typeof (value as {id?: unknown}).id !== 'string' || typeof (value as {date?: unknown}).date !== 'string'))) return NextResponse.json({ error: 'Diary entries must have a short text, id and date.' }, { status: 400 })
-    const next = { ...readFarmRecords(), ...patch } as FarmRecords
-    saveFarmRecords(next)
+    if ('notes' in patch && (!Array.isArray(patch.notes) || patch.notes.length > 300 || patch.notes.some(value => !value || typeof value !== 'object' || typeof (value as { text?: unknown }).text !== 'string' || (value as { text: string }).text.length > 1000 || typeof (value as { id?: unknown }).id !== 'string' || typeof (value as { date?: unknown }).date !== 'string'))) return NextResponse.json({ error: 'Diary entries must have a short text, id and date.' }, { status: 400 })
+
+    const next = await db.transaction(async transaction => {
+      const [current] = await transaction.select({ data: farmRecords.recordJson })
+        .from(farmRecords)
+        .where(eq(farmRecords.userId, userId))
+        .limit(1)
+      const merged = { ...defaultFarmRecords, ...current?.data, ...patch } as FarmRecords
+      await transaction.insert(farmRecords)
+        .values({ userId, recordJson: merged })
+        .onConflictDoUpdate({
+          target: farmRecords.userId,
+          set: { recordJson: merged, updatedAt: new Date() },
+        })
+      return merged
+    })
+
     return NextResponse.json({ ok: true, data: next })
-  } catch { return NextResponse.json({ error: 'Could not save farm records.' }, { status: 500 }) }
+  } catch {
+    return NextResponse.json({ error: 'Could not save farm records.' }, { status: 500 })
+  }
 }

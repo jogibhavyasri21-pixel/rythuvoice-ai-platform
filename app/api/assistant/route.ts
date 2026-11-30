@@ -1,4 +1,7 @@
+import { generateText } from 'ai'
+import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { auth } from '@/lib/auth'
 
 export const runtime = 'nodejs'
 const languages = ['Telugu', 'Hindi', 'English', 'Tamil', 'Kannada'] as const
@@ -53,32 +56,37 @@ function safeFallback(message: string, language: (typeof languages)[number]) {
 }
 
 export async function POST(request: Request) {
+  let message = ''
+  let language: (typeof languages)[number] = 'Telugu'
   try {
-    const body = await request.json()
-    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : ''
-    const language = typeof body.language === 'string' && languages.includes(body.language as (typeof languages)[number])
-      ? body.language as (typeof languages)[number]
+    const body: unknown = await request.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'A message is required.' }, { status: 400 })
+    const input = body as Record<string, unknown>
+    message = typeof input.message === 'string' ? input.message.trim().slice(0, 2000) : ''
+    language = typeof input.language === 'string' && languages.includes(input.language as (typeof languages)[number])
+      ? input.language as (typeof languages)[number]
       : 'Telugu'
-    const crop = typeof body.crop === 'string' ? body.crop.trim().slice(0, 80) : 'crop'
-    const location = typeof body.location === 'string' ? body.location.trim().slice(0, 120) : ''
+    const crop = typeof input.crop === 'string' ? input.crop.trim().slice(0, 80) : 'crop'
+    const location = typeof input.location === 'string' ? input.location.trim().slice(0, 120) : ''
     if (!message) return NextResponse.json({ error: replies[language].empty }, { status: 400 })
 
-    const apiKey = process.env.GEMINI_API_KEY
-    if (!apiKey) return NextResponse.json({ reply: safeFallback(message, language), mode: 'demo', provider: 'safe-fallback' })
+    if (input.demoMode === true) return NextResponse.json({ reply: safeFallback(message, language), mode: 'demo', provider: 'safe-fallback' })
+    const session = await auth.api.getSession({ headers: await headers() })
+    if (!session?.user) return NextResponse.json({ error: 'Sign in to use the farm assistant.' }, { status: 401 })
 
     const prompt = `You are RythuVoice, a cautious multilingual agricultural guide for smallholder farmers in India. Respond simply in ${language}. Current crop: ${crop}. Location provided by farmer: ${location || 'not provided'}. Never claim a diagnosis is confirmed from incomplete information. Ask concise clarifying questions before specific advice. Never recommend chemical mixtures or pesticide dosages. Do not invent live weather, market prices, schemes, statistics or sources. Encourage a local agricultural expert for severe crop problems. Farmer asks: ${message}`
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens: 360 } }),
-      signal: AbortSignal.timeout(18000),
+    const result = await generateText({
+      model: 'google/gemini-3.8-flash',
+      prompt,
+      temperature: 0.35,
+      maxOutputTokens: 360,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(18_000),
     })
-    if (!response.ok) return NextResponse.json({ reply: safeFallback(message, language), mode: 'demo', warning: 'AI provider unavailable; safe demo response shown.' })
-    const data = await response.json()
-    const reply = data?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? '').join('').trim()
+    const reply = result.text.trim()
     if (!reply) throw new Error('Empty assistant response')
-    return NextResponse.json({ reply, mode: 'gemini' })
+    return NextResponse.json({ reply, mode: 'ai-gateway' })
   } catch {
-    return NextResponse.json({ error: 'The assistant could not process this request. Please try again.' }, { status: 500 })
+    return NextResponse.json({ reply: safeFallback(message, language), mode: 'fallback', warning: 'AI provider unavailable; safe fallback guidance shown.' })
   }
 }

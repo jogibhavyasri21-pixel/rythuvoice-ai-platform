@@ -1,6 +1,6 @@
 # RythuVoice
 
-A responsive, voice-first farm companion prototype for Indian farmers. The seeded Guntur farm, weather, mandi prices, crop assessments, and reminders are clearly presented as demo information. The assistant asks follow-up questions rather than presenting a crop diagnosis as certain. Browser speech recognition and speech synthesis are optional browser capabilities; text chat remains available when they are unavailable.
+A responsive, voice-first farm companion for Indian farmers. Signed-in farm records are stored in Neon and scoped to each account. The AI assistant and spoken playback use Vercel AI Gateway when available, with cautious fallbacks. Weather, mandi prices, and seeded farm examples remain clearly identified as demonstration data until verified sources are connected.
 
 ## Run locally
 
@@ -8,24 +8,30 @@ Requirements: Node.js 24, pnpm (via Corepack), and Docker Compose if using the c
 
 ```sh
 cp .env.example .env
+# Set DATABASE_URL and BETTER_AUTH_SECRET in .env
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open <http://localhost:3000>. The app starts without secrets. Farm records and preferences persist in `.data/rythuvoice.sqlite` using Node's built-in SQLite module. This file is local prototype storage, not a multi-user hosted database. Keep `.data` private and back it up if you need to retain records.
+Open <http://localhost:3000>. Local sign-in and account creation require a Neon PostgreSQL connection string and a private Better Auth secret. The Vercel project supplies both through its connected Neon integration. Each farmer's profile, preferences, reminders, and diary are stored in Neon and scoped to the authenticated account.
 
-### Optional Gemini assistant
+### AI assistant and spoken playback
 
-Set `GEMINI_API_KEY` in the server environment (never prefix it with `NEXT_PUBLIC_`). Optionally set `GEMINI_MODEL`. Without credentials, the clearly labelled demo assistant provides deterministic, cautious fallback replies. When Gemini is unavailable, the API returns a safe demo answer instead of treating a failed request as live AI output. Do not send confidential or sensitive farmer information to an unconfigured third-party service.
+Authenticated AI answers and generated speech use Vercel AI Gateway from server-side routes. Vercel preview and deployment environments provide Gateway authentication automatically. When Gateway is unavailable, assistant requests return cautious fallback guidance and spoken playback falls back to the browser voice when available. The public demo does not call paid AI services. Never place provider credentials in client-side variables.
+
+### Optional live mandi data
+
+The mandi connector uses the Government of India Open Data API (AGMARKNET). Add `DATA_GOV_IN_API_KEY` as a server-only environment variable after obtaining a key from data.gov.in. Without it, the app must keep prices marked as unavailable or sample data; it must not present sample figures as live rates.
 
 ### Docker Compose
 
 ```sh
 cp .env.example .env
+# Set DATABASE_URL and BETTER_AUTH_SECRET in .env
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Compose mounts a named volume at `/app/.data` for SQLite persistence. A server-side `.env` is optional; no credential is needed to demonstrate the app. Never commit `.env`.
+Open <http://localhost:3000>. Compose connects to the configured Neon database for account and farm-record persistence. Vercel AI Gateway features require Gateway authentication in the runtime; without it, safe fallbacks remain available. Live mandi prices require the server-only `DATA_GOV_IN_API_KEY`. Never commit `.env`.
 
 ## Main features
 
@@ -33,31 +39,43 @@ Open <http://localhost:3000>. Compose mounts a named volume at `/app/.data` for 
 - Farm profile, crop entry, diary, expense totals, reminders, accessibility preferences, and server-persisted records.
 - Crop symptom review with local image preview and cautious non-diagnostic guidance; uploaded images are not sent to a model or saved on the server.
 - Weather and mandi screens clearly mark their figures as sample data; soil pH entry does not invent missing values; official scheme portals link to government sources.
-- Server-side assistant integration adapter with an optional Gemini API and a useful no-key fallback.
+- Server-side Vercel AI Gateway adapter for multilingual assistant responses and text-to-speech, with safe fallbacks.
 
 ## Project structure
 
 ```text
 app/
-  api/assistant/route.ts   # server-side AI adapter and safe demo fallback
-  api/farm/route.ts        # validated farm-record API
+  api/assistant/route.ts   # authenticated AI Gateway adapter and safe fallback
+  api/speech/route.ts      # authenticated generated speech endpoint
+  api/auth/[...all]/route.ts # Better Auth handler
+  api/farm/route.ts        # validated, account-scoped farm-record API
+  sign-in/ and sign-up/    # email/password authentication pages
+  demo/                    # read-only, non-persistent sample experience
   layout.tsx               # application metadata
-  page.tsx                 # dashboard composition and product interactions
+  page.tsx                 # authenticated dashboard entry
   globals.css              # responsive design system
+components/
+  auth-form.tsx            # shared sign-in and sign-up form
+  farm-dashboard.tsx       # modular farmer dashboard experience
 lib/
-  farm-store.ts            # SQLite storage and record defaults
+  auth.ts and auth-client.ts # Better Auth server and client
+  db/                      # shared Neon pool, Drizzle client and schema
+  farm-store.ts            # demo record defaults and type definitions
 Dockerfile                 # multi-stage, non-root container build
 docker-compose.yml         # port 3000 and durable data volume
 .env.example               # optional server-side integration settings
 ```
 
-## API
+## Accounts and API
 
-- `POST /api/assistant` — validated text question; returns `{ reply, mode }` (`demo` or `gemini`).
-- `GET /api/farm` — reads the local demo farm record.
-- `PUT /api/farm` — validates and persists farm profile, diary, reminders, expenses, and accessibility preferences.
+- `/sign-in` and `/sign-up` use Better Auth email/password sessions; `/` redirects unauthenticated visitors to sign-in.
+- `/demo` offers a clearly labelled sample workspace without saving changes. Its assistant requests receive deterministic safe fallback responses only.
+- `POST /api/assistant` — authenticated text question; returns `{ reply, mode }` (`ai-gateway` or `fallback`).
+- `POST /api/speech` — authenticated, validated text-to-speech; returns generated WAV audio from AI Gateway.
+- `GET /api/farm` — reads the signed-in farmer's farm record.
+- `PUT /api/farm` — validates and persists only the signed-in farmer's profile, diary, reminders, expenses, and accessibility preferences.
 
-The storage model intentionally has one local demo-farm record. Add authentication and tenant-scoped authorization before using it with real users. Integrate verified weather, mandi, scheme and crop-health providers before surfacing any of those results as live information.
+All live farm-record queries are scoped by the verified Better Auth session user ID. Demo weather, market prices, farm records, and educational content are sample information; integrate verified providers before presenting any such information as live.
 
 ## Architecture note
 

@@ -47,7 +47,7 @@ app/
 lib/
   farm-store.ts            # SQLite storage and record defaults
 Dockerfile                 # multi-stage, non-root container build
- docker-compose.yml        # port 3000 and durable data volume
+docker-compose.yml         # port 3000 and durable data volume
 .env.example               # optional server-side integration settings
 ```
 

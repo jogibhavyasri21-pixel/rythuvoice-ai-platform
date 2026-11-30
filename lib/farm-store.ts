@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -31,7 +31,10 @@ export const defaultFarmRecords: FarmRecords = {
 
 const dataDirectory = path.join(process.cwd(), '.data')
 mkdirSync(dataDirectory, { recursive: true, mode: 0o700 })
-const database = new DatabaseSync(path.join(dataDirectory, 'rythuvoice.sqlite'))
+chmodSync(dataDirectory, 0o700)
+const databasePath = path.join(dataDirectory, 'rythuvoice.sqlite')
+const database = new DatabaseSync(databasePath)
+chmodSync(databasePath, 0o600)
 database.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE IF NOT EXISTS farm_records (id INTEGER PRIMARY KEY CHECK (id = 1), record_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
 const defaultRecord = database.prepare('INSERT OR IGNORE INTO farm_records (id, record_json) VALUES (1, ?)')
 const readRecord = database.prepare('SELECT record_json FROM farm_records WHERE id = 1')

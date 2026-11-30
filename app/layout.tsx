@@ -1,5 +1,9 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import '@fontsource/noto-sans-telugu'
+import '@fontsource/noto-sans-devanagari'
+import '@fontsource/noto-sans-tamil'
+import '@fontsource/noto-sans-kannada'
 import './globals.css'
 
 export const metadata: Metadata = {

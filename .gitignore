@@ -18,6 +18,11 @@ yarn-error.log*
 
 # env files
 .env*
+!.env.example
+
+# Local SQLite records and private development uploads
+/.data/
+/uploads/
 
 # vercel
 .vercel

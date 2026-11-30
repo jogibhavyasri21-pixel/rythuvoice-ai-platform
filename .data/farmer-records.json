@@ -1,0 +1,25 @@
+{
+  "farmName": "Ramesh Farm",
+  "location": "Guntur, Andhra Pradesh",
+  "expenses": 24800,
+  "lang": "te-IN",
+  "contrast": false,
+  "textSize": 16,
+  "alertsOn": true,
+  "reminders": [
+    "Check paddy for stem borer · Tomorrow",
+    "Mango orchard irrigation · 28 June"
+  ],
+  "notes": [
+    {
+      "id": "one",
+      "text": "Checked paddy leaves for pests",
+      "date": "Today"
+    },
+    {
+      "id": "two",
+      "text": "Watered North field",
+      "date": "Yesterday"
+    }
+  ]
+}

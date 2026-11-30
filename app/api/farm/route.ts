@@ -1,0 +1,34 @@
+import { NextResponse } from 'next/server'
+import { defaultFarmRecords, readFarmRecords, saveFarmRecords, type FarmRecords } from '@/lib/farm-store'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+const allowedKeys = new Set(Object.keys(defaultFarmRecords))
+const languages = ['te-IN', 'hi-IN', 'en-IN', 'ta-IN', 'kn-IN']
+
+export async function GET() {
+  try { return NextResponse.json(readFarmRecords()) }
+  catch { return NextResponse.json({ error: 'Could not load farm records.' }, { status: 500 }) }
+}
+
+export async function PUT(request: Request) {
+  try {
+    if (Number(request.headers.get('content-length') || 0) > 64_000) return NextResponse.json({ error: 'Farm update is too large.' }, { status: 413 })
+    const body: unknown = await request.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'A farm record object is required.' }, { status: 400 })
+    const patch = body as Record<string, unknown>
+    for (const key of Object.keys(patch)) if (!allowedKeys.has(key)) return NextResponse.json({ error: `Unsupported farm record: ${key}` }, { status: 400 })
+    if ('farmName' in patch && (typeof patch.farmName !== 'string' || patch.farmName.length > 100)) return NextResponse.json({ error: 'Farm name must be under 100 characters.' }, { status: 400 })
+    if ('location' in patch && (typeof patch.location !== 'string' || patch.location.length > 160)) return NextResponse.json({ error: 'Location must be under 160 characters.' }, { status: 400 })
+    if ('expenses' in patch && (typeof patch.expenses !== 'number' || !Number.isFinite(patch.expenses) || patch.expenses < 0 || patch.expenses > 100_000_000)) return NextResponse.json({ error: 'Enter a valid, non-negative expense amount.' }, { status: 400 })
+    if ('lang' in patch && !languages.includes(String(patch.lang))) return NextResponse.json({ error: 'Unsupported language.' }, { status: 400 })
+    if ('textSize' in patch && (typeof patch.textSize !== 'number' || patch.textSize < 14 || patch.textSize > 22)) return NextResponse.json({ error: 'Text size must be between 14 and 22.' }, { status: 400 })
+    if ('contrast' in patch && typeof patch.contrast !== 'boolean') return NextResponse.json({ error: 'Contrast setting must be a boolean.' }, { status: 400 })
+    if ('alertsOn' in patch && typeof patch.alertsOn !== 'boolean') return NextResponse.json({ error: 'Notification setting must be a boolean.' }, { status: 400 })
+    if ('reminders' in patch && (!Array.isArray(patch.reminders) || patch.reminders.length > 100 || patch.reminders.some(value => typeof value !== 'string' || value.length > 200))) return NextResponse.json({ error: 'Reminders must be at most 100 short text entries.' }, { status: 400 })
+    if ('notes' in patch && (!Array.isArray(patch.notes) || patch.notes.length > 300 || patch.notes.some(value => !value || typeof value !== 'object' || typeof (value as {text?: unknown}).text !== 'string' || (value as {text: string}).text.length > 1000 || typeof (value as {id?: unknown}).id !== 'string' || typeof (value as {date?: unknown}).date !== 'string'))) return NextResponse.json({ error: 'Diary entries must have a short text, id and date.' }, { status: 400 })
+    const next = { ...readFarmRecords(), ...patch } as FarmRecords
+    saveFarmRecords(next)
+    return NextResponse.json({ ok: true, data: next })
+  } catch { return NextResponse.json({ error: 'Could not save farm records.' }, { status: 500 }) }
+}

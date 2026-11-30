@@ -6,6 +6,9 @@ export type FarmRecords = {
   contrast: boolean
   textSize: number
   alertsOn: boolean
+  soilPh: string
+  soilType: string
+  soilResult: string
   reminders: string[]
   notes: { id: string; text: string; date: string }[]
 }
@@ -18,6 +21,9 @@ export const defaultFarmRecords: FarmRecords = {
   contrast: false,
   textSize: 16,
   alertsOn: true,
+  soilPh: '',
+  soilType: '',
+  soilResult: '',
   reminders: ['Check paddy for stem borer · Tomorrow', 'Mango orchard irrigation · 28 June'],
   notes: [
     { id: 'one', text: 'Checked paddy leaves for pests', date: 'Today' },
